@@ -17,7 +17,6 @@ import {
   Attraction,
   CULTURE_ITEMS,
   DEFAULT_PROJECT_SETTINGS,
-  FOOD_SPREAD_IMAGE,
   HERO_IMAGE,
   LOCAL_FOODS,
   PROJECT_METHODOLOGY,
@@ -448,33 +447,24 @@ export default function App() {
         {/* 3. LOCAL FOOD */}
         <section id="food" className="py-20 lg:py-24 bg-[#f3e8d6]/55">
           <div className="max-w-7xl mx-auto px-6 lg:px-10">
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-stretch mb-14">
-              <div className="lg:col-span-6 flex flex-col justify-center">
+            <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-12">
+              <div className="max-w-2xl">
                 <p className="text-xs font-semibold text-[#9c3d28] mb-2">
                   02. Local Food
                 </p>
                 <h2 className="font-display text-3xl lg:text-4xl font-semibold text-[#2b2118] tracking-tight">
                   Authentic Flavors of Songkhla
                 </h2>
-                <p className="text-sm sm:text-base text-[#665340] leading-relaxed mt-4 max-w-xl">
+                <p className="text-sm sm:text-base text-[#665340] leading-relaxed mt-3">
                   Rooted in southern herbs, Gulf seafood, and generations of Thai-Chinese recipes, Songkhla’s iconic local dishes are easy to enjoy along Nang Ngam Road and Old Town morning markets.
                 </p>
-                <div className="mt-6">
-                  <AudioNarratorButton
-                    id="food-overview"
-                    text="Songkhla is famous for its delicious southern Thai dishes. Must-try foods include Khao Yam blue herb rice salad, Khao Stu rich stew, crispy Tao Kua noodle salad, creamy Khai Krop cured egg yolks, bamboo-steamed Khanom Boak, and traditional coconut ice cream with charcoal egg cakes."
-                    label="Listen"
-                    variant="solid"
-                  />
-                </div>
               </div>
-
-              <div className="lg:col-span-6 rounded-xl overflow-hidden border-2 border-[#d9c5a6] min-h-[300px] bg-[#ede0c9]">
-                <SafeImage
-                  src={FOOD_SPREAD_IMAGE}
-                  alt="Southern Thai Khao Yam blue butterfly-pea herb rice salad"
-                  className="w-full h-full object-cover"
-                  fallbackTitle="Songkhla Local Food"
+              <div className="shrink-0">
+                <AudioNarratorButton
+                  id="food-overview"
+                  text="Songkhla is famous for its delicious southern Thai dishes. Must-try foods include Khao Yam blue herb rice salad, Khao Stu rich stew, crispy Tao Kua noodle salad, creamy Khai Krop cured egg yolks, bamboo-steamed Khanom Boak, and traditional coconut ice cream with charcoal egg cakes."
+                  label="Listen"
+                  variant="solid"
                 />
               </div>
             </div>
@@ -934,7 +924,7 @@ export default function App() {
                 className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 mt-1 text-xs font-medium text-[#665340] border-t border-[#d9c5a6] pt-4 hover:text-[#145a52] transition-colors cursor-pointer"
               >
                 <ImagePlus className="w-4 h-4" strokeWidth={1.8} />
-                <span>Change Photos (Preview)</span>
+                <span>Change Photos</span>
               </button>
             </div>
           </div>

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Check, ImagePlus, Link2, RotateCcw, Trash2, X } from 'lucide-react';
+import { Check, HardDriveUpload, ImagePlus, Link2, RotateCcw, Trash2, X } from 'lucide-react';
 import {
   ATTRACTIONS,
   CULTURE_ITEMS,
@@ -42,7 +42,6 @@ function buildPhotoGroups(): PhotoGroup[] {
       foodSlots.push({
         path: dish.image,
         label: dish.nameEn,
-        note: dish.id === 'khao-yam' ? 'Also used as the Local Food banner' : undefined,
       });
     }
   }
@@ -74,8 +73,18 @@ interface PhotoManagerModalProps {
 }
 
 export function PhotoManagerModal({ isOpen, onClose }: PhotoManagerModalProps) {
-  const { overrides, setPhoto, setPhotoUrl, resetPhoto, resetAll } = useCustomPhotos();
+  const {
+    overrides,
+    versions,
+    workspaceMode,
+    setPhoto,
+    setPhotoUrl,
+    commitAllPreviewsToProject,
+    resetPhoto,
+    resetAll,
+  } = useCustomPhotos();
   const [busyPath, setBusyPath] = useState<string | null>(null);
+  const [committingAll, setCommittingAll] = useState(false);
   const [dragOverPath, setDragOverPath] = useState<string | null>(null);
   const [urlEditorPath, setUrlEditorPath] = useState<string | null>(null);
   const [urlInput, setUrlInput] = useState<string>('');
@@ -97,7 +106,12 @@ export function PhotoManagerModal({ isOpen, onClose }: PhotoManagerModalProps) {
   if (!isOpen) return null;
 
   const groups = buildPhotoGroups();
-  const customCount = Object.keys(overrides).length;
+  const customEntries = Object.entries(overrides);
+  const customCount = customEntries.length;
+  const uploadablePreviewCount = customEntries.filter(([, value]) =>
+    value.startsWith('data:image/')
+  ).length;
+  const savedToDiskCount = Object.keys(versions).length;
 
   const applyFile = async (slot: PhotoSlot, file: File) => {
     if (!isLikelyImageFile(file)) {
@@ -110,17 +124,27 @@ export function PhotoManagerModal({ isOpen, onClose }: PhotoManagerModalProps) {
     setBusyPath(slot.path);
     setStatusMsg(null);
     try {
-      const persisted = await setPhoto(slot.path, file);
-      setStatusMsg({
-        type: 'ok',
-        text: persisted
-          ? `Updated "${slot.label}".`
-          : `Updated "${slot.label}" for this session (browser storage is restricted).`,
-      });
+      const result = await setPhoto(slot.path, file);
+      if (result.savedToDisk) {
+        setStatusMsg({
+          type: 'ok',
+          text: `Saved "${slot.label}" into project files (${getFileName(slot.path)}). Click Publish to update the shared link.`,
+        });
+      } else if (result.persistedLocal) {
+        setStatusMsg({
+          type: 'ok',
+          text: `Updated "${slot.label}" for preview in this browser only.`,
+        });
+      } else {
+        setStatusMsg({
+          type: 'ok',
+          text: `Updated "${slot.label}" for this session only.`,
+        });
+      }
     } catch {
       setStatusMsg({
         type: 'error',
-        text: 'Could not read that image. Please try another file or paste an image URL.',
+        text: 'Could not read that image. Please try another file.',
       });
     } finally {
       setBusyPath(null);
@@ -139,17 +163,38 @@ export function PhotoManagerModal({ isOpen, onClose }: PhotoManagerModalProps) {
     setBusyPath(slot.path);
     setStatusMsg(null);
     try {
-      const persisted = await setPhotoUrl(slot.path, trimmed);
+      await setPhotoUrl(slot.path, trimmed);
       setUrlEditorPath(null);
       setUrlInput('');
       setStatusMsg({
         type: 'ok',
-        text: persisted
-          ? `Updated "${slot.label}" from URL.`
-          : `Updated "${slot.label}" for this session.`,
+        text: `Updated "${slot.label}" for preview in this browser. To include it in the shared link, upload the image file instead.`,
       });
     } finally {
       setBusyPath(null);
+    }
+  };
+
+  const handleCommitAll = async () => {
+    setCommittingAll(true);
+    setStatusMsg(null);
+    try {
+      const { saved, failed } = await commitAllPreviewsToProject();
+      if (saved > 0) {
+        setStatusMsg({
+          type: 'ok',
+          text: `Saved ${saved} ${saved === 1 ? 'photo' : 'photos'} into project files! Click Publish to update the shared link.${
+            failed > 0 ? ` (${failed} link-based preview skipped)` : ''
+          }`,
+        });
+      } else {
+        setStatusMsg({
+          type: 'error',
+          text: 'Could not save preview photos. Please upload the image files directly.',
+        });
+      }
+    } finally {
+      setCommittingAll(false);
     }
   };
 
@@ -173,9 +218,15 @@ export function PhotoManagerModal({ isOpen, onClose }: PhotoManagerModalProps) {
             >
               Change Photos
             </h2>
-            <p className="text-xs sm:text-sm text-[#665340] mt-1">
-              Click <strong>Upload Photo</strong>, drag &amp; drop an image onto a card, or paste an image link. Changes appear live on this browser immediately.
-            </p>
+            {workspaceMode ? (
+              <p className="text-xs sm:text-sm text-[#145a52] mt-1">
+                Uploads here overwrite the real files in <strong>src/assets/images/</strong>. When you finish changing photos, click <strong>Publish</strong> once so everyone opening the shared link sees the updated photos automatically.
+              </p>
+            ) : (
+              <p className="text-xs sm:text-sm text-[#9c3d28] mt-1">
+                You are viewing the published link. Photos uploaded here only appear on this device. To update photos for everyone, open this project inside <strong>AI Studio → Settings → Change Photos</strong>, then click <strong>Publish</strong>.
+              </p>
+            )}
           </div>
           <button
             type="button"
@@ -187,7 +238,26 @@ export function PhotoManagerModal({ isOpen, onClose }: PhotoManagerModalProps) {
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto px-6 py-6 space-y-8">
+        <div className="flex-1 overflow-y-auto px-6 py-6 space-y-6">
+          {workspaceMode && uploadablePreviewCount > 0 && (
+            <div className="px-4 py-3.5 rounded-xl border border-[#a86e18]/40 bg-[#a86e18]/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <p className="text-sm text-[#2b2118]">
+                Found <strong>{uploadablePreviewCount}</strong> preview{' '}
+                {uploadablePreviewCount === 1 ? 'photo' : 'photos'} saved only in this browser.
+                Save them into the project so they show up on the shared link!
+              </p>
+              <button
+                type="button"
+                onClick={() => void handleCommitAll()}
+                disabled={committingAll}
+                className="inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-semibold bg-[#9c3d28] text-white rounded-md hover:bg-[#823220] transition-colors cursor-pointer shrink-0 disabled:opacity-60"
+              >
+                <HardDriveUpload className="w-4 h-4" strokeWidth={1.8} />
+                <span>{committingAll ? 'Saving...' : 'Save to Project Files'}</span>
+              </button>
+            </div>
+          )}
+
           {statusMsg && (
             <div
               className={`px-4 py-3 rounded-lg border text-sm flex items-center gap-2 ${
@@ -207,7 +277,10 @@ export function PhotoManagerModal({ isOpen, onClose }: PhotoManagerModalProps) {
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                 {group.slots.map((slot) => {
                   const isCustom = Boolean(overrides[slot.path]);
-                  const previewSrc = overrides[slot.path] || slot.path;
+                  const isSavedDisk = Boolean(versions[slot.path]) && !isCustom;
+                  const previewSrc =
+                    overrides[slot.path] ||
+                    (versions[slot.path] ? `${slot.path}?v=${versions[slot.path]}` : slot.path);
                   const isBusy = busyPath === slot.path;
                   const isDragOver = dragOverPath === slot.path;
                   const isEditingUrl = urlEditorPath === slot.path;
@@ -233,7 +306,7 @@ export function PhotoManagerModal({ isOpen, onClose }: PhotoManagerModalProps) {
                       className={`bg-[#fffdf8] border rounded-xl overflow-hidden flex flex-col transition-colors ${
                         isDragOver
                           ? 'border-[#145a52] ring-2 ring-[#145a52]/40'
-                          : isCustom
+                          : isSavedDisk || isCustom
                           ? 'border-[#145a52]'
                           : 'border-[#d9c5a6]'
                       }`}
@@ -244,9 +317,14 @@ export function PhotoManagerModal({ isOpen, onClose }: PhotoManagerModalProps) {
                           alt={slot.label}
                           className="w-full h-full object-cover"
                         />
-                        {isCustom && (
+                        {isSavedDisk && (
                           <span className="absolute top-2 right-2 px-2 py-0.5 rounded text-[11px] font-semibold bg-[#145a52] text-white shadow-xs">
-                            Custom
+                            Saved
+                          </span>
+                        )}
+                        {isCustom && (
+                          <span className="absolute top-2 right-2 px-2 py-0.5 rounded text-[11px] font-semibold bg-[#a86e18] text-white shadow-xs">
+                            Browser Only
                           </span>
                         )}
                         {isDragOver && (
@@ -330,7 +408,7 @@ export function PhotoManagerModal({ isOpen, onClose }: PhotoManagerModalProps) {
                                 setStatusMsg(null);
                               }}
                               className="inline-flex items-center justify-center p-2 text-[#665340] border border-[#d9c5a6] bg-[#fcf7ee] rounded-md hover:text-[#145a52] hover:border-[#145a52] transition-colors cursor-pointer"
-                              title="Paste image URL"
+                              title="Paste image URL (browser preview)"
                               aria-label={`Paste image URL for ${slot.label}`}
                             >
                               <Link2 className="w-3.5 h-3.5" strokeWidth={1.8} />
@@ -340,8 +418,8 @@ export function PhotoManagerModal({ isOpen, onClose }: PhotoManagerModalProps) {
                                 type="button"
                                 onClick={() => void resetPhoto(slot.path)}
                                 className="inline-flex items-center justify-center p-2 text-[#665340] border border-[#d9c5a6] bg-[#fcf7ee] rounded-md hover:text-[#9c3d28] hover:border-[#9c3d28] transition-colors cursor-pointer"
-                                title="Reset to default photo"
-                                aria-label={`Reset ${slot.label} to default`}
+                                title="Clear browser preview"
+                                aria-label={`Clear preview for ${slot.label}`}
                               >
                                 <RotateCcw className="w-3.5 h-3.5" strokeWidth={1.8} />
                               </button>
@@ -359,9 +437,11 @@ export function PhotoManagerModal({ isOpen, onClose }: PhotoManagerModalProps) {
 
         <div className="px-6 py-4 border-t border-[#d9c5a6] bg-[#f3e8d6]/60 flex flex-wrap items-center justify-between gap-3 shrink-0">
           <p className="text-xs text-[#665340]">
-            {customCount === 0
-              ? 'Using all default photographs'
-              : `${customCount} custom ${customCount === 1 ? 'photo' : 'photos'} active in this browser`}
+            {savedToDiskCount > 0
+              ? `${savedToDiskCount} ${savedToDiskCount === 1 ? 'photo' : 'photos'} saved into project files`
+              : customCount > 0
+              ? `${customCount} browser-only preview ${customCount === 1 ? 'photo' : 'photos'}`
+              : 'All photos loaded from project files'}
           </p>
           <div className="flex items-center gap-2.5">
             {customCount > 0 && (
@@ -371,7 +451,7 @@ export function PhotoManagerModal({ isOpen, onClose }: PhotoManagerModalProps) {
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-[#9c3d28] border border-[#9c3d28]/40 bg-[#fffdf8] rounded-md hover:bg-[#9c3d28] hover:text-white transition-colors cursor-pointer"
               >
                 <Trash2 className="w-3.5 h-3.5" strokeWidth={1.8} />
-                <span>Reset All</span>
+                <span>Clear Browser Previews</span>
               </button>
             )}
             <button

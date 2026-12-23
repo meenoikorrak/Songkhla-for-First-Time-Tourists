@@ -4,13 +4,31 @@ const DB_NAME = 'songkhla_custom_photos_db';
 const STORE_NAME = 'photos';
 const DB_VERSION = 1;
 
-export type CustomPhotoMap = Record<string, string>;
+declare const __PHOTO_BUILD_ID__: string | undefined;
 
-// Module-level mirror so canvas exporters can read active overrides synchronously.
+const PHOTO_BUILD_ID =
+  typeof __PHOTO_BUILD_ID__ !== 'undefined' && __PHOTO_BUILD_ID__ ? __PHOTO_BUILD_ID__ : '';
+
+export type CustomPhotoMap = Record<string, string>;
+export type PhotoVersionMap = Record<string, number>;
+
+// Module-level mirrors so canvas exporters can read active overrides synchronously.
 let livePhotoMap: CustomPhotoMap = {};
+let liveVersionMap: PhotoVersionMap = {};
+
+function withPhotoVersion(originalPath: string, version?: number): string {
+  if (!originalPath.startsWith('/src/assets/images/')) return originalPath;
+  const tag = version ? String(version) : PHOTO_BUILD_ID;
+  return tag ? `${originalPath}?v=${tag}` : originalPath;
+}
 
 export function resolveCustomPhotoSync(originalPath: string): string {
-  return livePhotoMap[originalPath] || originalPath;
+  if (livePhotoMap[originalPath]) return livePhotoMap[originalPath];
+  return withPhotoVersion(originalPath, liveVersionMap[originalPath]);
+}
+
+function getFileName(path: string): string {
+  return path.split('/').pop() || path;
 }
 
 function withTimeout<T>(promise: Promise<T>, ms = 2500): Promise<T> {
@@ -116,7 +134,7 @@ async function clearSavedPhotos(): Promise<void> {
 
 /**
  * Downscales large uploaded photos cleanly to JPEG data URLs (max 1600px on the long edge)
- * while falling back to the raw data URL if canvas re-encoding fails.
+ * so every saved project file remains a valid JPEG under the upload size limit.
  */
 function readAndCompressImageFile(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -163,10 +181,42 @@ function readAndCompressImageFile(file: File): Promise<string> {
   });
 }
 
+async function savePhotoToWorkspace(
+  originalPath: string,
+  dataUrl: string
+): Promise<{ savedToDisk: boolean; updatedAt?: number; error?: string }> {
+  const filename = getFileName(originalPath);
+  try {
+    const res = await fetch('/api/replace-photo', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ filename, dataUrl }),
+    });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      return { savedToDisk: false, error: body?.error || 'Server rejected image.' };
+    }
+    const body = await res.json();
+    return { savedToDisk: true, updatedAt: body.updatedAt || Date.now() };
+  } catch {
+    return { savedToDisk: false };
+  }
+}
+
+export interface SavePhotoResult {
+  savedToDisk: boolean;
+  persistedLocal: boolean;
+  error?: string;
+}
+
 interface CustomPhotosContextValue {
   overrides: CustomPhotoMap;
-  setPhoto: (originalPath: string, file: File) => Promise<boolean>;
-  setPhotoUrl: (originalPath: string, url: string) => Promise<boolean>;
+  versions: PhotoVersionMap;
+  workspaceMode: boolean;
+  setPhoto: (originalPath: string, file: File) => Promise<SavePhotoResult>;
+  setPhotoUrl: (originalPath: string, url: string) => Promise<SavePhotoResult>;
+  commitPreviewToProject: (originalPath: string) => Promise<SavePhotoResult>;
+  commitAllPreviewsToProject: () => Promise<{ saved: number; failed: number }>;
   resetPhoto: (originalPath: string) => Promise<void>;
   resetAll: () => Promise<void>;
   hasOverride: (originalPath: string) => boolean;
@@ -174,8 +224,12 @@ interface CustomPhotosContextValue {
 
 const CustomPhotosContext = createContext<CustomPhotosContextValue>({
   overrides: {},
-  setPhoto: async () => false,
-  setPhotoUrl: async () => false,
+  versions: {},
+  workspaceMode: false,
+  setPhoto: async () => ({ savedToDisk: false, persistedLocal: false }),
+  setPhotoUrl: async () => ({ savedToDisk: false, persistedLocal: false }),
+  commitPreviewToProject: async () => ({ savedToDisk: false, persistedLocal: false }),
+  commitAllPreviewsToProject: async () => ({ saved: 0, failed: 0 }),
   resetPhoto: async () => {},
   resetAll: async () => {},
   hasOverride: () => false,
@@ -183,9 +237,23 @@ const CustomPhotosContext = createContext<CustomPhotosContextValue>({
 
 export function CustomPhotosProvider({ children }: { children: React.ReactNode }) {
   const [overrides, setOverrides] = useState<CustomPhotoMap>({});
+  const [versions, setVersions] = useState<PhotoVersionMap>({});
+  const [workspaceMode, setWorkspaceMode] = useState<boolean>(false);
 
   useEffect(() => {
     let active = true;
+
+    fetch('/api/photo-status')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (active && data?.mode === 'workspace') {
+          setWorkspaceMode(true);
+        }
+      })
+      .catch(() => {
+        // Static production host (no API endpoint)
+      });
+
     readAllSavedPhotos()
       .then((saved) => {
         if (!active) return;
@@ -195,42 +263,121 @@ export function CustomPhotosProvider({ children }: { children: React.ReactNode }
       .catch(() => {
         // Ignore storage errors in restricted browsing modes
       });
+
     return () => {
       active = false;
     };
   }, []);
 
-  const applyAndPersist = useCallback(async (originalPath: string, value: string): Promise<boolean> => {
-    // Update live UI immediately so the user never gets stuck waiting on storage.
+  const markSavedToDisk = useCallback(async (originalPath: string, updatedAt: number) => {
+    setVersions((prev) => {
+      const next = { ...prev, [originalPath]: updatedAt };
+      liveVersionMap = next;
+      return next;
+    });
     setOverrides((prev) => {
-      const next = { ...prev, [originalPath]: value };
+      if (!(originalPath in prev)) return prev;
+      const next = { ...prev };
+      delete next[originalPath];
       livePhotoMap = next;
       return next;
     });
-    try {
-      await putSavedPhoto(originalPath, value);
-      return true;
-    } catch {
-      return false;
-    }
+    await deleteSavedPhoto(originalPath).catch(() => {});
   }, []);
 
   const setPhoto = useCallback(
-    async (originalPath: string, file: File): Promise<boolean> => {
+    async (originalPath: string, file: File): Promise<SavePhotoResult> => {
       const dataUrl = await readAndCompressImageFile(file);
-      return applyAndPersist(originalPath, dataUrl);
+
+      // Update live UI immediately so the user sees instant visual feedback.
+      setOverrides((prev) => {
+        const next = { ...prev, [originalPath]: dataUrl };
+        livePhotoMap = next;
+        return next;
+      });
+
+      // Always attempt to persist directly into src/assets/images/ when running inside AI Studio.
+      const result = await savePhotoToWorkspace(originalPath, dataUrl);
+      if (result.savedToDisk && result.updatedAt) {
+        setWorkspaceMode(true);
+        await markSavedToDisk(originalPath, result.updatedAt);
+        return { savedToDisk: true, persistedLocal: false };
+      }
+
+      let persistedLocal = false;
+      try {
+        await putSavedPhoto(originalPath, dataUrl);
+        persistedLocal = true;
+      } catch {
+        persistedLocal = false;
+      }
+      return { savedToDisk: false, persistedLocal };
     },
-    [applyAndPersist]
+    [markSavedToDisk]
   );
 
   const setPhotoUrl = useCallback(
-    async (originalPath: string, url: string): Promise<boolean> => {
+    async (originalPath: string, url: string): Promise<SavePhotoResult> => {
       const cleaned = url.trim();
-      if (!cleaned) return false;
-      return applyAndPersist(originalPath, cleaned);
+      if (!cleaned) return { savedToDisk: false, persistedLocal: false };
+
+      setOverrides((prev) => {
+        const next = { ...prev, [originalPath]: cleaned };
+        livePhotoMap = next;
+        return next;
+      });
+
+      let persistedLocal = false;
+      try {
+        await putSavedPhoto(originalPath, cleaned);
+        persistedLocal = true;
+      } catch {
+        persistedLocal = false;
+      }
+      return { savedToDisk: false, persistedLocal };
     },
-    [applyAndPersist]
+    []
   );
+
+  const commitPreviewToProject = useCallback(
+    async (originalPath: string): Promise<SavePhotoResult> => {
+      const dataUrl = overrides[originalPath];
+      if (!dataUrl || !workspaceMode || !dataUrl.startsWith('data:image/')) {
+        return {
+          savedToDisk: false,
+          persistedLocal: Boolean(dataUrl),
+          error: 'Only uploaded image files can be written to project files.',
+        };
+      }
+      const result = await savePhotoToWorkspace(originalPath, dataUrl);
+      if (result.savedToDisk && result.updatedAt) {
+        await markSavedToDisk(originalPath, result.updatedAt);
+        return { savedToDisk: true, persistedLocal: false };
+      }
+      return { savedToDisk: false, persistedLocal: true, error: result.error };
+    },
+    [overrides, workspaceMode, markSavedToDisk]
+  );
+
+  const commitAllPreviewsToProject = useCallback(async () => {
+    let saved = 0;
+    let failed = 0;
+    const entries = Object.entries(overrides);
+    for (const [originalPath, dataUrl] of entries) {
+      if (!dataUrl.startsWith('data:image/')) {
+        failed += 1;
+        continue;
+      }
+      const result = await savePhotoToWorkspace(originalPath, dataUrl);
+      if (result.savedToDisk && result.updatedAt) {
+        await markSavedToDisk(originalPath, result.updatedAt);
+        saved += 1;
+      } else {
+        failed += 1;
+      }
+    }
+    return { saved, failed };
+  }, [overrides, markSavedToDisk]);
 
   const resetPhoto = useCallback(async (originalPath: string) => {
     setOverrides((prev) => {
@@ -255,7 +402,18 @@ export function CustomPhotosProvider({ children }: { children: React.ReactNode }
 
   return (
     <CustomPhotosContext.Provider
-      value={{ overrides, setPhoto, setPhotoUrl, resetPhoto, resetAll, hasOverride }}
+      value={{
+        overrides,
+        versions,
+        workspaceMode,
+        setPhoto,
+        setPhotoUrl,
+        commitPreviewToProject,
+        commitAllPreviewsToProject,
+        resetPhoto,
+        resetAll,
+        hasOverride,
+      }}
     >
       {children}
     </CustomPhotosContext.Provider>
@@ -267,6 +425,7 @@ export function useCustomPhotos() {
 }
 
 export function useCustomPhoto(originalPath: string): string {
-  const { overrides } = useContext(CustomPhotosContext);
-  return overrides[originalPath] || originalPath;
+  const { overrides, versions } = useContext(CustomPhotosContext);
+  if (overrides[originalPath]) return overrides[originalPath];
+  return withPhotoVersion(originalPath, versions[originalPath]);
 }

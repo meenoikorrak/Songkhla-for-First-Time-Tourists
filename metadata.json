@@ -1,0 +1,6 @@
+{
+  "name": "Songkhla for First Time Tourists",
+  "description": "English tourism guide for Songkhla Province with real photography, audio narration, interactive map, QR code hub, and printable presentation deck.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

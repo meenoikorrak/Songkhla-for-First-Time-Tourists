@@ -1,0 +1,116 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Noto Serif Thai", "Playfair Display", Georgia, serif;
+  --font-sans: "Noto Sans Thai", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  /* Southern Thailand / Songkhla Old Town Heritage Palette */
+  --color-canvas: #fcf7ee;
+  --color-surface: #f3e8d6;
+  --color-ink: #2b2118;
+  --color-muted: #665340;
+  --color-line: #d9c5a6;
+  --color-jade: #145a52;
+  --color-jade-dark: #0e433d;
+  --color-jade-soft: #e2efec;
+  --color-brick: #9c3d28;
+  --color-brick-soft: #f6e6e1;
+  --color-gold: #a86e18;
+  --color-gold-soft: #f6ebd6;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--color-canvas);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  body {
+    overflow-x: hidden;
+    background-color: var(--color-canvas);
+  }
+
+  h1, h2, .font-editorial {
+    text-wrap: balance;
+  }
+}
+
+/* Subtle Peranakan / Southern Thai woven tile divider inspired by Songkhla Old Town */
+.tile-divider {
+  height: 10px;
+  width: 100%;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='10' viewBox='0 0 32 10'%3E%3Cpath d='M0 5 L8 0 L16 5 L8 10 Z' fill='%23145a52' fill-opacity='0.18'/%3E%3Cpath d='M16 5 L24 0 L32 5 L24 10 Z' fill='%239c3d28' fill-opacity='0.16'/%3E%3Ccircle cx='8' cy='5' r='1.4' fill='%23a86e18' fill-opacity='0.45'/%3E%3Ccircle cx='24' cy='5' r='1.4' fill='%23a86e18' fill-opacity='0.45'/%3E%3C/svg%3E");
+  background-repeat: repeat-x;
+  background-position: center;
+}
+
+/* Subtle sunlit paper grain for heritage feel */
+.southern-paper {
+  background-color: #fcf7ee;
+  background-image: radial-gradient(rgba(168, 110, 24, 0.045) 1px, transparent 0);
+  background-size: 22px 22px;
+}
+
+/* Tabular figures for GPS coordinates, stats, and numbered lists */
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Subtle horizontal scrollbar hiding for slide thumbnails */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Print layout for Canva-style Slide Deck PDF export */
+@media print {
+  @page {
+    size: A4 landscape;
+    margin: 0;
+  }
+
+  body {
+    background: #fcf7ee !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .print-only-deck {
+    display: block !important;
+  }
+
+  .print-slide-page {
+    width: 100vw;
+    height: 100vh;
+    page-break-after: always;
+    break-after: page;
+    overflow: hidden;
+    display: flex !important;
+  }
+
+  .print-slide-page:last-child {
+    page-break-after: auto;
+    break-after: auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

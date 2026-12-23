@@ -7,6 +7,7 @@ import {
   getEffectiveWebsiteUrl,
   isValidGoogleFormUrl,
 } from '../data/songkhlaData';
+import { resolveCustomPhotoSync } from './customPhotos';
 
 async function loadImg(src: string): Promise<HTMLImageElement | null> {
   return new Promise((resolve) => {
@@ -14,7 +15,7 @@ async function loadImg(src: string): Promise<HTMLImageElement | null> {
     img.crossOrigin = 'anonymous';
     img.onload = () => resolve(img);
     img.onerror = () => resolve(null);
-    img.src = src;
+    img.src = resolveCustomPhotoSync(src);
   });
 }
 

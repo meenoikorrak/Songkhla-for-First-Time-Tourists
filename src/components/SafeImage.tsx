@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Compass } from 'lucide-react';
+import { useCustomPhoto } from '../utils/customPhotos';
 
 interface SafeImageProps {
   src: string;
@@ -9,9 +10,14 @@ interface SafeImageProps {
 }
 
 export function SafeImage({ src, alt, className = '', fallbackTitle }: SafeImageProps) {
+  const resolvedSrc = useCustomPhoto(src);
   const [failed, setFailed] = useState(false);
 
-  if (failed || !src) {
+  useEffect(() => {
+    setFailed(false);
+  }, [resolvedSrc]);
+
+  if (failed || !resolvedSrc) {
     return (
       <div
         className={`flex flex-col items-center justify-center bg-gradient-to-br from-[#e6f0f2] via-[#f2efe9] to-[#efe5d8] text-[#0e4c5e] p-6 text-center ${className}`}
@@ -28,7 +34,7 @@ export function SafeImage({ src, alt, className = '', fallbackTitle }: SafeImage
 
   return (
     <img
-      src={src}
+      src={resolvedSrc}
       alt={alt}
       referrerPolicy="no-referrer"
       onError={() => setFailed(true)}

@@ -4,6 +4,7 @@ import {
   Download,
   ExternalLink,
   FolderOpen,
+  ImagePlus,
   MapPin,
   Menu,
   Play,
@@ -32,6 +33,7 @@ import { QrCodeCard } from './components/QrCodeCard';
 import { AttractionDetailModal } from './components/AttractionDetailModal';
 import { CanvaDeckStudio, PrintableDeckView } from './components/CanvaDeckStudio';
 import { EvaluationSurveySection } from './components/EvaluationSurveySection';
+import { PhotoManagerModal } from './components/PhotoManagerModal';
 import { downloadQrPosterA4 } from './utils/canvasExport';
 
 const STORAGE_KEY = 'songkhla_project_settings_v3';
@@ -49,6 +51,7 @@ export default function App() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [posterExporting, setPosterExporting] = useState(false);
   const [settingsModalOpen, setSettingsModalOpen] = useState(false);
+  const [photoManagerOpen, setPhotoManagerOpen] = useState(false);
 
   const [settings] = useState<ProjectSettings>(() => {
     try {
@@ -922,12 +925,28 @@ export default function App() {
                 <FolderOpen className="w-4 h-4" strokeWidth={1.8} />
                 <span>Google Drive</span>
               </a>
+              <button
+                type="button"
+                onClick={() => {
+                  setSettingsModalOpen(false);
+                  setPhotoManagerOpen(true);
+                }}
+                className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 mt-1 text-xs font-medium text-[#665340] border-t border-[#d9c5a6] pt-4 hover:text-[#145a52] transition-colors cursor-pointer"
+              >
+                <ImagePlus className="w-4 h-4" strokeWidth={1.8} />
+                <span>Change Photos (Preview)</span>
+              </button>
             </div>
           </div>
         </div>
       )}
 
       {/* Interactive Modals */}
+      <PhotoManagerModal
+        isOpen={photoManagerOpen}
+        onClose={() => setPhotoManagerOpen(false)}
+      />
+
       <AttractionDetailModal
         attraction={selectedAttraction}
         onClose={() => setSelectedAttraction(null)}
